@@ -24,32 +24,21 @@ export default function Home() {
     try {
       let slots: TimeSlot[];
       
+      // Check if we're using multiple locations
+      const locationIds = data.locations.map(loc => loc.id);
+      
       if (data.dateRange) {
-        // Fetch each day in parallel for better performance
-        const startDate = data.dateRange.start;
-        const endDate = data.dateRange.end;
-        const dates: Date[] = [];
-        
-        // Generate array of dates
-        for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
-          dates.push(new Date(d));
-        }
-        
-        // Fetch all dates in parallel
-        const promises = dates.map(date => 
-          FiveIronAPI.getAvailabilityForSingleDay(
-            data.location.id,
-            data.partySize,
-            date
-          )
+        // Fetch date range for multiple locations
+        slots = await FiveIronAPI.getAvailabilityForMultipleLocations(
+          locationIds,
+          data.partySize,
+          data.dateRange.start,
+          data.dateRange.end
         );
-        
-        const results = await Promise.all(promises);
-        slots = results.flat(); // Combine all results
       } else {
-        // Fetch for single day
-        slots = await FiveIronAPI.getAvailabilityForSingleDay(
-          data.location.id,
+        // Fetch single day for multiple locations
+        slots = await FiveIronAPI.getAvailabilityForMultipleLocations(
+          locationIds,
           data.partySize,
           data.date
         );
@@ -81,7 +70,7 @@ export default function Home() {
     });
   }, [timeSlots, formData?.lateNightDeal]);
 
-  // Fetch availability when form data changes
+  // Fetch availability when form data changes (excluding lateNightDeal which is client-side only)
   useEffect(() => {
     if (formData && (formData.dateRange || formData.date)) {
       const timeoutId = setTimeout(() => {
@@ -90,7 +79,7 @@ export default function Home() {
 
       return () => clearTimeout(timeoutId);
     }
-  }, [formData]);
+  }, [formData?.locations, formData?.partySize, formData?.duration, formData?.date, formData?.dateRange]);
 
   return (
     <div className="min-h-screen bg-background">

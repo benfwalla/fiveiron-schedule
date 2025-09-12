@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { CalendarIcon, Clock, Users, Moon } from 'lucide-react';
+import { CalendarIcon, Clock, Users, Moon, Check, MapPin } from 'lucide-react';
 import { format, addDays, startOfWeek, endOfWeek } from 'date-fns';
 
 import { Button } from '@/components/ui/button';
@@ -12,9 +12,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 
 import { FIVE_IRON_LOCATIONS, getDefaultLocation } from '@/lib/locations';
 import { BookingFormData, Location } from '@/types/booking';
+import { saveFormState, loadFormState } from '@/lib/utils';
 
 interface BookingFormProps {
   onFormChange: (data: BookingFormData) => void;
@@ -32,20 +34,67 @@ const PARTY_SIZE_OPTIONS = [1, 2, 3, 4, 5, 6];
 export function BookingForm({ onFormChange }: BookingFormProps) {
   const tomorrow = addDays(new Date(), 1);
   
-  const [formData, setFormData] = useState<BookingFormData>({
+  // Initialize state with defaults
+  const getInitialFormData = (): BookingFormData => ({
     location: getDefaultLocation(),
+    locations: [getDefaultLocation()],
     partySize: 2,
     duration: 60,
     date: tomorrow,
     lateNightDeal: true,
   });
 
+  const [formData, setFormData] = useState<BookingFormData>(getInitialFormData);
   const [hasSelectedDate, setHasSelectedDate] = useState(false);
   const [selectedDateType, setSelectedDateType] = useState<'today' | 'next-7-days' | 'next-14-days'>('next-7-days');
+  const [isMultiLocationMode, setIsMultiLocationMode] = useState(false);
+  const [isInitialized, setIsInitialized] = useState(false);
 
-  // Set default date range on component mount
+  // Load saved state on component mount
   useEffect(() => {
-    handleQuickDateSelect('next-7-days');
+    const savedState = loadFormState(FIVE_IRON_LOCATIONS);
+    
+    if (savedState) {
+      // Restore saved state
+      const restoredFormData = {
+        ...getInitialFormData(),
+        ...savedState.formData,
+        date: tomorrow, // Always use current date logic
+      };
+      
+      setFormData(restoredFormData);
+      setIsMultiLocationMode(savedState.isMultiLocationMode);
+      setSelectedDateType(savedState.selectedDateType);
+      setHasSelectedDate(true);
+      
+      // Don't call handleQuickDateSelect here as it will overwrite our restored data
+      // Instead, manually set the date range based on the saved type
+      const today = new Date();
+      switch (savedState.selectedDateType) {
+        case 'today':
+          restoredFormData.date = today;
+          restoredFormData.dateRange = undefined;
+          break;
+        case 'next-7-days':
+          const next7Days = addDays(today, 6);
+          restoredFormData.date = today;
+          restoredFormData.dateRange = { start: today, end: next7Days };
+          break;
+        case 'next-14-days':
+          const next14Days = addDays(today, 13);
+          restoredFormData.date = today;
+          restoredFormData.dateRange = { start: today, end: next14Days };
+          break;
+      }
+      
+      setFormData(restoredFormData);
+      onFormChange(restoredFormData);
+    } else {
+      // Use defaults
+      handleQuickDateSelect('next-7-days');
+    }
+    
+    setIsInitialized(true);
   }, []);
 
   const updateFormData = (updates: Partial<BookingFormData>) => {
@@ -54,8 +103,56 @@ export function BookingForm({ onFormChange }: BookingFormProps) {
     onFormChange(newData);
   };
 
+  // Save form state whenever relevant data changes
+  useEffect(() => {
+    if (isInitialized) {
+      saveFormState(formData, isMultiLocationMode, selectedDateType);
+    }
+  }, [formData.locations, formData.partySize, formData.duration, formData.lateNightDeal, isMultiLocationMode, selectedDateType, isInitialized]);
+
   const handleLateNightToggle = (checked: boolean) => {
     updateFormData({ lateNightDeal: checked });
+  };
+
+  const handleLocationToggle = (location: Location, checked: boolean) => {
+    let newLocations: Location[];
+    
+    if (checked) {
+      // Add location if not already present
+      if (!formData.locations.find(loc => loc.id === location.id)) {
+        newLocations = [...formData.locations, location];
+      } else {
+        newLocations = formData.locations;
+      }
+    } else {
+      // Remove location, but ensure at least one remains
+      newLocations = formData.locations.filter(loc => loc.id !== location.id);
+      if (newLocations.length === 0) {
+        newLocations = [location]; // Keep at least one location
+      }
+    }
+    
+    updateFormData({ 
+      locations: newLocations,
+      location: newLocations[0] // Keep the first location as primary
+    });
+  };
+
+  const handleMultiLocationModeToggle = (enabled: boolean) => {
+    setIsMultiLocationMode(enabled);
+    if (!enabled) {
+      // Reset to single location mode
+      updateFormData({ locations: [formData.location] });
+    }
+  };
+
+  // NYC location grouping helper
+  const nycLocations = FIVE_IRON_LOCATIONS.filter(loc => loc.city === 'New York City');
+  const handleSelectAllNYC = () => {
+    updateFormData({ 
+      locations: nycLocations,
+      location: nycLocations[0]
+    });
   };
 
   const handleQuickDateSelect = (type: 'today' | 'next-7-days' | 'next-14-days') => {
@@ -90,27 +187,84 @@ export function BookingForm({ onFormChange }: BookingFormProps) {
       </CardHeader>
       <CardContent className="space-y-4 px-4 sm:px-6">
         {/* Location Selection */}
-        <div className="space-y-2">
-          <Label htmlFor="location" className="text-sm font-medium">Location</Label>
-          <Select
-            value={formData.location.id}
-            onValueChange={(value) => {
-              const location = FIVE_IRON_LOCATIONS.find(loc => loc.id === value);
-              if (location) updateFormData({ location });
-            }}
-          >
-            <SelectTrigger className="h-11">
-              <SelectValue placeholder="Select location" />
-            </SelectTrigger>
-            <SelectContent>
-              {FIVE_IRON_LOCATIONS.map((location) => (
-                <SelectItem key={location.id} value={location.id}>
-                  <span className="block sm:hidden">{location.name}</span>
-                  <span className="hidden sm:block">{location.name} - {location.city}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="location" className="flex items-center gap-2 text-sm font-medium">
+              <MapPin className="h-4 w-4" />
+              Location{formData.locations.length > 1 ? 's' : ''}
+            </Label>
+            <div className="flex items-center space-x-2">
+              <Label htmlFor="multi-location" className="text-xs text-muted-foreground">
+                Multiple
+              </Label>
+              <Switch
+                id="multi-location"
+                checked={isMultiLocationMode}
+                onCheckedChange={handleMultiLocationModeToggle}
+                className="scale-75"
+              />
+            </div>
+          </div>
+
+          {!isMultiLocationMode ? (
+            // Single location mode
+            <Select
+              value={formData.location.id}
+              onValueChange={(value) => {
+                const location = FIVE_IRON_LOCATIONS.find(loc => loc.id === value);
+                if (location) updateFormData({ location, locations: [location] });
+              }}
+            >
+              <SelectTrigger className="h-11">
+                <SelectValue placeholder="Select location" />
+              </SelectTrigger>
+              <SelectContent>
+                {FIVE_IRON_LOCATIONS.map((location) => (
+                  <SelectItem key={location.id} value={location.id}>
+                    <span className="block sm:hidden">{location.name}</span>
+                    <span className="hidden sm:block">{location.name} - {location.city}</span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            // Multi-location mode
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">
+                  {formData.locations.length} location{formData.locations.length !== 1 ? 's' : ''} selected
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSelectAllNYC}
+                  className="text-xs h-7"
+                >
+                  All NYC
+                </Button>
+              </div>
+              
+              <div className="grid gap-2 max-h-48 overflow-y-auto border rounded-md p-2">
+                {FIVE_IRON_LOCATIONS.map((location) => (
+                  <div key={location.id} className="flex items-center space-x-2">
+                    <Checkbox
+                      id={`location-${location.id}`}
+                      checked={formData.locations.some(loc => loc.id === location.id)}
+                      onCheckedChange={(checked) => handleLocationToggle(location, checked as boolean)}
+                    />
+                    <Label
+                      htmlFor={`location-${location.id}`}
+                      className="text-sm font-normal cursor-pointer flex-1"
+                    >
+                      <span className="block sm:hidden">{location.name}</span>
+                      <span className="hidden sm:block">{location.name} - {location.city}</span>
+                    </Label>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Late Night Deal */}

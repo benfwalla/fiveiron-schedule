@@ -12,6 +12,8 @@ export interface Availability {
 export interface TimeSlot {
   time: string;
   availabilities: Availability[];
+  locationId?: string;
+  locationName?: string;
 }
 
 export interface Location {
@@ -29,6 +31,7 @@ export interface BookingParams {
 
 export interface BookingFormData {
   location: Location;
+  locations: Location[];
   partySize: number;
   duration: number;
   date: Date;

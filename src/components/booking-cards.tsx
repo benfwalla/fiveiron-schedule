@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import { format, parseISO } from 'date-fns';
 import { formatInTimeZone } from 'date-fns-tz';
-import { Clock, Calendar, Flag } from 'lucide-react';
+import { Clock, Calendar, Flag, MapPin } from 'lucide-react';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,8 @@ interface ProcessedSlot {
   time: string;
   formattedTime: string;
   date: string;
+  locationId?: string;
+  locationName?: string;
   availableSlots: {
     duration: number;
     cost: number;
@@ -70,12 +72,14 @@ export function BookingCards({ timeSlots, selectedDuration, isLoading }: Booking
           time: format(dateTime, 'HH:mm'),
           formattedTime,
           date,
+          locationId: slot.locationId,
+          locationName: slot.locationName,
           availableSlots
         });
       }
     });
     
-    // Group by date
+    // Group by date, then sort by time within each date
     const groupedByDate = slots.reduce((acc, slot) => {
       if (!acc[slot.date]) {
         acc[slot.date] = [];
@@ -83,6 +87,21 @@ export function BookingCards({ timeSlots, selectedDuration, isLoading }: Booking
       acc[slot.date].push(slot);
       return acc;
     }, {} as Record<string, ProcessedSlot[]>);
+    
+    // Sort slots within each date by time first, then by location name
+    Object.keys(groupedByDate).forEach(date => {
+      groupedByDate[date].sort((a, b) => {
+        // First sort by time
+        const timeComparison = a.time.localeCompare(b.time);
+        if (timeComparison !== 0) {
+          return timeComparison;
+        }
+        // If times are equal, sort by location name
+        const aLocationName = a.locationName || '';
+        const bLocationName = b.locationName || '';
+        return aLocationName.localeCompare(bLocationName);
+      });
+    });
     
     return groupedByDate;
   }, [timeSlots]);
@@ -156,8 +175,14 @@ export function BookingCards({ timeSlots, selectedDuration, isLoading }: Booking
                             <Clock className="h-3 w-3 text-muted-foreground flex-shrink-0" />
                             <span className="text-sm md:text-base font-medium leading-tight">{slot.formattedTime}</span>
                           </div>
+                          {slot.locationName && (
+                            <div className="flex items-center justify-center sm:justify-start gap-1">
+                              <MapPin className="h-2 w-2 text-muted-foreground flex-shrink-0" />
+                              <span className="text-xs text-muted-foreground leading-tight">{slot.locationName}</span>
+                            </div>
+                          )}
                           <div className="space-y-1 text-xs md:text-sm text-muted-foreground">
-                                                                                <div className={`font-medium ${parseInt(slot.time.split(':')[0]) >= 21 ? 'text-blue-800' : 'text-foreground'}`}>${matchingSlot?.cost && (matchingSlot.cost % 1 !== 0 ? matchingSlot.cost.toFixed(2) : matchingSlot.cost)}</div>
+                            <div className={`font-medium ${parseInt(slot.time.split(':')[0]) >= 21 ? 'text-blue-800' : 'text-foreground'}`}>${matchingSlot?.cost && (matchingSlot.cost % 1 !== 0 ? matchingSlot.cost.toFixed(2) : matchingSlot.cost)}</div>
                             <div className="flex items-center justify-center sm:justify-start gap-1">
                               <Flag className="h-2 w-2 flex-shrink-0" />
                               <span className="leading-tight">
