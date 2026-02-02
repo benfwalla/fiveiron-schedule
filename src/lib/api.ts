@@ -1,10 +1,10 @@
 import { BookingParams, TimeSlot } from '@/types/booking';
-import { format } from 'date-fns';
+import { format, addDays } from 'date-fns';
 
 export class FiveIronAPI {
   static async getAvailability(params: BookingParams): Promise<TimeSlot[]> {
     const url = new URL('/api/availability', window.location.origin);
-    
+
     url.searchParams.append('locationId', params.locationId);
     url.searchParams.append('partySize', params.partySize.toString());
     url.searchParams.append('startDateTime', params.startDateTime);
@@ -56,47 +56,69 @@ export class FiveIronAPI {
     return this.getAvailabilityForDateRange(locationId, partySize, date, date);
   }
 
+  /**
+   * Progressive loading: fetches availability and calls onProgress as results arrive.
+   * All requests fire in parallel, with progress updates as each completes.
+   */
+  static async getAvailabilityForMultipleLocationsProgressive(
+    locationIds: string[],
+    partySize: number,
+    startDate: Date,
+    endDate: Date | undefined,
+    onProgress: (slots: TimeSlot[], progress: { completed: number; total: number }) => void
+  ): Promise<TimeSlot[]> {
+    const effectiveEndDate = endDate || startDate;
+
+    // Generate all dates in range
+    const dates: Date[] = [];
+    for (let d = new Date(startDate); d <= effectiveEndDate; d = addDays(d, 1)) {
+      dates.push(new Date(d));
+    }
+
+    // Create all date+location combinations
+    const requests = dates.flatMap(date =>
+      locationIds.map(locationId => ({ date, locationId }))
+    );
+
+    const totalRequests = requests.length;
+    let completedCount = 0;
+    const allResults: TimeSlot[] = [];
+
+    // Fire ALL requests in parallel, update progress as each completes
+    const promises = requests.map(async ({ date, locationId }) => {
+      const slots = await this.getAvailabilityForSingleDay(locationId, partySize, date);
+      const enrichedSlots = slots.map(slot => ({
+        ...slot,
+        locationId,
+        locationName: this.getLocationNameById(locationId)
+      }));
+
+      // Update progress as each request completes
+      completedCount++;
+      allResults.push(...enrichedSlots);
+      onProgress([...allResults], { completed: completedCount, total: totalRequests });
+
+      return enrichedSlots;
+    });
+
+    await Promise.all(promises);
+    return allResults;
+  }
+
+  // Legacy method for backwards compatibility
   static async getAvailabilityForMultipleLocations(
     locationIds: string[],
     partySize: number,
     startDate: Date,
     endDate?: Date
   ): Promise<TimeSlot[]> {
-    if (!endDate) {
-      // Single day - parallelize across locations
-      const promises = locationIds.map(async (locationId) => {
-        const slots = await this.getAvailabilityForSingleDay(locationId, partySize, startDate);
-        return slots.map(slot => ({
-          ...slot,
-          locationId,
-          locationName: this.getLocationNameById(locationId)
-        }));
-      });
-
-      const results = await Promise.all(promises);
-      return results.flat();
-    }
-
-    // Date range - parallelize across ALL date+location combinations
-    const dates: Date[] = [];
-    for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
-      dates.push(new Date(d));
-    }
-
-    // Create promises for every date+location combination
-    const promises = dates.flatMap(date => 
-      locationIds.map(async (locationId) => {
-        const slots = await this.getAvailabilityForSingleDay(locationId, partySize, date);
-        return slots.map(slot => ({
-          ...slot,
-          locationId,
-          locationName: this.getLocationNameById(locationId)
-        }));
-      })
+    return this.getAvailabilityForMultipleLocationsProgressive(
+      locationIds,
+      partySize,
+      startDate,
+      endDate,
+      () => {} // No-op progress callback
     );
-
-    const results = await Promise.all(promises);
-    return results.flat();
   }
 
   private static getLocationNameById(locationId: string): string {

@@ -14,43 +14,36 @@ export default function Home() {
   const [formData, setFormData] = useState<BookingFormData | null>(null);
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingProgress, setLoadingProgress] = useState<{ completed: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fetchAvailability = async (data: BookingFormData) => {
     setIsLoading(true);
     setError(null);
     setTimeSlots([]); // Clear existing data immediately
-    
+    setLoadingProgress(null);
+
     try {
-      let slots: TimeSlot[];
-      
-      // Check if we're using multiple locations
       const locationIds = data.locations.map(loc => loc.id);
-      
-      if (data.dateRange) {
-        // Fetch date range for multiple locations
-        slots = await FiveIronAPI.getAvailabilityForMultipleLocations(
-          locationIds,
-          data.partySize,
-          data.dateRange.start,
-          data.dateRange.end
-        );
-      } else {
-        // Fetch single day for multiple locations
-        slots = await FiveIronAPI.getAvailabilityForMultipleLocations(
-          locationIds,
-          data.partySize,
-          data.date
-        );
-      }
-      
-      setTimeSlots(slots);
+
+      // Use progressive loading to show results as they arrive
+      await FiveIronAPI.getAvailabilityForMultipleLocationsProgressive(
+        locationIds,
+        data.partySize,
+        data.dateRange?.start || data.date,
+        data.dateRange?.end,
+        (slots, progress) => {
+          setTimeSlots(slots);
+          setLoadingProgress(progress);
+        }
+      );
     } catch (err) {
       console.error('Error fetching availability:', err);
       setError('Failed to fetch availability. Please try again.');
       setTimeSlots([]);
     } finally {
       setIsLoading(false);
+      setLoadingProgress(null);
     }
   };
 
@@ -134,10 +127,11 @@ export default function Home() {
 
               <div className="min-h-[400px]">
                 {formData && (formData.dateRange || formData.date) ? (
-                  <BookingCards 
+                  <BookingCards
                     timeSlots={filteredTimeSlots}
                     selectedDuration={formData.duration}
                     isLoading={isLoading}
+                    loadingProgress={loadingProgress}
                   />
                 ) : (
                   <div className="text-center py-8 text-muted-foreground">

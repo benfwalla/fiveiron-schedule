@@ -13,6 +13,7 @@ interface BookingCardsProps {
   timeSlots: TimeSlot[];
   selectedDuration: number;
   isLoading?: boolean;
+  loadingProgress?: { completed: number; total: number } | null;
 }
 
 interface ProcessedSlot {
@@ -28,7 +29,7 @@ interface ProcessedSlot {
   }[];
 }
 
-export function BookingCards({ timeSlots, selectedDuration, isLoading }: BookingCardsProps) {
+export function BookingCards({ timeSlots, selectedDuration, isLoading, loadingProgress }: BookingCardsProps) {
   const processedSlots = useMemo(() => {
     const slots: ProcessedSlot[] = [];
     
@@ -110,7 +111,8 @@ export function BookingCards({ timeSlots, selectedDuration, isLoading }: Booking
     return slot.availableSlots.find(s => s.duration === duration);
   };
 
-  if (isLoading) {
+  // Show initial loading state only when we have no results yet
+  if (isLoading && timeSlots.length === 0) {
     return (
       <div className="space-y-4">
         <div className="text-center py-8">
@@ -135,6 +137,14 @@ export function BookingCards({ timeSlots, selectedDuration, isLoading }: Booking
 
   return (
     <div className="space-y-4 sm:space-y-6">
+      {/* Subtle loading indicator while streaming results */}
+      {isLoading && loadingProgress && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="animate-spin rounded-full h-3 w-3 border-b border-muted-foreground"></div>
+          <span>({loadingProgress.completed}/{loadingProgress.total})</span>
+        </div>
+      )}
+
       {Object.entries(processedSlots).map(([date, slots]) => (
         <div key={date} className="space-y-3 sm:space-y-4">
           <h3 className="text-base sm:text-lg font-semibold sticky top-0 bg-background py-2 border-b px-1">
