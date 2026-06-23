@@ -145,7 +145,9 @@ export function BookingCards({ timeSlots, selectedDuration, isLoading, loadingPr
         </div>
       )}
 
-      {Object.entries(processedSlots).map(([date, slots]) => (
+      {Object.entries(processedSlots)
+        .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
+        .map(([date, slots]) => (
         <div key={date} className="space-y-3 sm:space-y-4">
           <h3 className="text-base sm:text-lg font-semibold sticky top-0 bg-background py-2 border-b px-1">
             {format(new Date(date + 'T00:00:00'), 'EEEE, MMMM d')}
